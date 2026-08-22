@@ -1,0 +1,346 @@
+-- Survive the Killer Advanced Script
+-- Delta Executor Compatible | Mobile & PC
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local rootPart = character:WaitForChild("HumanoidRootPart")
+local humanoid = character:WaitForChild("Humanoid")
+
+-- Ayarlar
+local Settings = {
+    ESP = true,
+    AutoFarm = true,
+    AutoRevive = true,
+    KillAura = false,
+    KillAuraRange = 15,
+    FarmDelay = 0.1,
+    ReviveDelay = 0.5,
+}
+
+-- GUI
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "STK_Script"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = player.PlayerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 230, 0, 320)
+mainFrame.Position = UDim2.new(1, -240, 0.5, -160)
+mainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 25)
+mainFrame.BackgroundTransparency = 0.1
+mainFrame.BorderSizePixel = 0
+mainFrame.Parent = screenGui
+
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 16)
+
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 45)
+titleBar.BackgroundColor3 = Color3.fromRGB(30, 30, 60)
+titleBar.BorderSizePixel = 0
+titleBar.Parent = mainFrame
+Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 16)
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, 0, 1, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "🔪 STK SCRIPT"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.TextScaled = true
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.Parent = titleBar
+
+-- Buton oluşturucu
+local function createButton(text, color, yPos, setting)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.88, 0, 0, 48)
+    btn.Position = UDim2.new(0.06, 0, 0, yPos)
+    btn.BackgroundColor3 = Settings[setting] and color or Color3.fromRGB(80, 80, 80)
+    btn.Text = (Settings[setting] and "✅ " or "❌ ") .. text
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextScaled = true
+    btn.Font = Enum.Font.GothamBold
+    btn.BorderSizePixel = 0
+    btn.Parent = mainFrame
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 12)
+
+    btn.MouseButton1Click:Connect(function()
+        Settings[setting] = not Settings[setting]
+        btn.BackgroundColor3 = Settings[setting] and color or Color3.fromRGB(80, 80, 80)
+        btn.Text = (Settings[setting] and "✅ " or "❌ ") .. text
+    end)
+    return btn
+end
+
+createButton("ESP", Color3.fromRGB(0, 120, 255), 52, "ESP")
+createButton("Auto Farm", Color3.fromRGB(0, 180, 80), 108, "AutoFarm")
+createButton("Auto Revive", Color3.fromRGB(255, 160, 0), 164, "AutoRevive")
+createButton("Kill Aura", Color3.fromRGB(200, 30, 30), 220, "KillAura")
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, 0, 0, 30)
+statusLabel.Position = UDim2.new(0, 0, 0, 278)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "✅ Script Aktif"
+statusLabel.TextColor3 = Color3.fromRGB(0, 255, 120)
+statusLabel.TextScaled = true
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.Parent = mainFrame
+
+-- ESP Sistemi
+local espObjects = {}
+
+local function clearESP(p)
+    if espObjects[p] then
+        for _, v in pairs(espObjects[p]) do
+            if v and v.Parent then v:Destroy() end
+        end
+        espObjects[p] = nil
+    end
+end
+
+local function isKiller(p)
+    -- Katil tespiti: genellikle "Killer" tag veya takım
+    local char = p.Character
+    if not char then return false end
+    -- STK'da katil karakterin Tool'u veya özel bir değeri olabilir
+    for _, tool in pairs(char:GetChildren()) do
+        if tool:IsA("Tool") then return true end
+    end
+    -- Takım bazlı kontrol
+    if p.Team and p.Team.Name:lower():find("killer") then return true end
+    return false
+end
+
+local function createESP(p)
+    if p == player then return end
+    clearESP(p)
+    espObjects[p] = {}
+
+    local function update()
+        while Settings.ESP and p and p.Character do
+            local char = p.Character
+            local root = char:FindFirstChild("HumanoidRootPart")
+            local hum = char:FindFirstChild("Humanoid")
+
+            if root and hum and hum.Health > 0 then
+                local killer = isKiller(p)
+                local color = killer and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(50, 150, 255)
+
+                -- Billboard (isim + sağlık)
+                local bb = char:FindFirstChild("STK_ESP_BB")
+                if not bb then
+                    bb = Instance.new("BillboardGui")
+                    bb.Name = "STK_ESP_BB"
+                    bb.Size = UDim2.new(0, 120, 0, 40)
+                    bb.StudsOffset = Vector3.new(0, 3, 0)
+                    bb.AlwaysOnTop = true
+                    bb.Parent = root
+
+                    local nameLabel = Instance.new("TextLabel")
+                    nameLabel.Name = "NameLabel"
+                    nameLabel.Size = UDim2.new(1, 0, 0.6, 0)
+                    nameLabel.BackgroundTransparency = 1
+                    nameLabel.TextColor3 = color
+                    nameLabel.TextScaled = true
+                    nameLabel.Font = Enum.Font.GothamBold
+                    nameLabel.Text = (killer and "🔪 " or "👤 ") .. p.Name
+                    nameLabel.Parent = bb
+
+                    local hpLabel = Instance.new("TextLabel")
+                    hpLabel.Name = "HPLabel"
+                    hpLabel.Size = UDim2.new(1, 0, 0.4, 0)
+                    hpLabel.Position = UDim2.new(0, 0, 0.6, 0)
+                    hpLabel.BackgroundTransparency = 1
+                    hpLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+                    hpLabel.TextScaled = true
+                    hpLabel.Font = Enum.Font.Gotham
+                    hpLabel.Parent = bb
+                end
+
+                local nameL = bb:FindFirstChild("NameLabel")
+                local hpL = bb:FindFirstChild("HPLabel")
+                if nameL then
+                    nameL.TextColor3 = color
+                    nameL.Text = (killer and "🔪 " or "👤 ") .. p.Name
+                end
+                if hpL then
+                    hpL.Text = "❤️ " .. math.floor(hum.Health) .. "/" .. math.floor(hum.MaxHealth)
+                end
+
+                -- Highlight (Chams/Box)
+                local highlight = char:FindFirstChild("STK_Highlight")
+                if not highlight then
+                    highlight = Instance.new("SelectionBox")
+                    highlight.Name = "STK_Highlight"
+                    highlight.LineThickness = 0.05
+                    highlight.SurfaceTransparency = 0.7
+                    highlight.Adornee = char
+                    highlight.Parent = char
+                end
+                highlight.Color3 = color
+                highlight.SurfaceColor3 = color
+            end
+
+            task.wait(0.3)
+        end
+
+        clearESP(p)
+    end
+
+    task.spawn(update)
+end
+
+-- Oyuncular için ESP başlat
+local function onPlayerAdded(p)
+    p.CharacterAdded:Connect(function()
+        task.wait(1)
+        if Settings.ESP then createESP(p) end
+    end)
+    if p.Character then
+        task.wait(1)
+        if Settings.ESP then createESP(p) end
+    end
+end
+
+for _, p in pairs(Players:GetPlayers()) do
+    if p ~= player then onPlayerAdded(p) end
+end
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(function(p) clearESP(p) end)
+
+-- ESP toggle izle
+task.spawn(function()
+    while true do
+        task.wait(1)
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= player then
+                if Settings.ESP and p.Character then
+                    if not espObjects[p] then createESP(p) end
+                elseif not Settings.ESP then
+                    clearESP(p)
+                    -- Billboard temizle
+                    if p.Character then
+                        local root = p.Character:FindFirstChild("HumanoidRootPart")
+                        if root then
+                            local bb = root:FindFirstChild("STK_ESP_BB")
+                            if bb then bb:Destroy() end
+                        end
+                        local hl = p.Character:FindFirstChild("STK_Highlight")
+                        if hl then hl:Destroy() end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- Auto Farm (Para & Sandık)
+task.spawn(function()
+    while true do
+        task.wait(Settings.FarmDelay)
+        if not Settings.AutoFarm then continue end
+
+        character = player.Character
+        if not character then continue end
+        rootPart = character:FindFirstChild("HumanoidRootPart")
+        if not rootPart then continue end
+
+        -- Coin toplama
+        for _, obj in pairs(Workspace:GetDescendants()) do
+            if not Settings.AutoFarm then break end
+            local name = obj.Name:lower()
+            if (name:find("coin") or name:find("cash") or name:find("money") or name:find("chest") or name:find("crate")) and obj:IsA("BasePart") then
+                rootPart.CFrame = CFrame.new(obj.Position)
+                task.wait(0.05)
+            end
+        end
+    end
+end)
+
+-- Auto Revive
+task.spawn(function()
+    while true do
+        task.wait(Settings.ReviveDelay)
+        if not Settings.AutoRevive then continue end
+
+        character = player.Character
+        rootPart = character and character:FindFirstChild("HumanoidRootPart")
+        if not rootPart then continue end
+
+        for _, p in pairs(Players:GetPlayers()) do
+            if p == player then continue end
+            local char = p.Character
+            if not char then continue end
+            local hum = char:FindFirstChild("Humanoid")
+            local root = char:FindFirstChild("HumanoidRootPart")
+
+            if hum and root and hum.Health > 0 and hum.Health < hum.MaxHealth * 0.4 then
+                -- Yanına ışınlan ve revive et
+                rootPart.CFrame = CFrame.new(root.Position + Vector3.new(2, 0, 0))
+                -- Revive interact (proximity prompt veya touch)
+                local prompt = char:FindFirstChildWhichIsA("ProximityPrompt", true)
+                if prompt then
+                    fireproximityprompt(prompt)
+                end
+                task.wait(0.3)
+            end
+        end
+    end
+end)
+
+-- Kill Aura
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        if not Settings.KillAura then continue end
+
+        character = player.Character
+        rootPart = character and character:FindFirstChild("HumanoidRootPart")
+        if not rootPart then continue end
+
+        for _, p in pairs(Players:GetPlayers()) do
+            if p == player then continue end
+            local char = p.Character
+            if not char then continue end
+            local root = char:FindFirstChild("HumanoidRootPart")
+            local hum = char:FindFirstChild("Humanoid")
+
+            if root and hum and hum.Health > 0 then
+                local dist = (rootPart.Position - root.Position).Magnitude
+                if dist <= Settings.KillAuraRange then
+                    -- Teleport yanına
+                    rootPart.CFrame = CFrame.new(root.Position + Vector3.new(1, 0, 0))
+                    -- Tool ile vur
+                    local tool = character:FindFirstChildWhichIsA("Tool")
+                    if tool then
+                        local handle = tool:FindFirstChild("Handle")
+                        if handle then
+                            -- Simulate hit
+                            local remote = tool:FindFirstChildWhichIsA("RemoteEvent") or tool:FindFirstChildWhichIsA("RemoteFunction")
+                            if remote then
+                                pcall(function() remote:FireServer(root) end)
+                            end
+                        end
+                    end
+                    task.wait(0.1)
+                end
+            end
+        end
+    end
+end)
+
+-- Karakter yenilenince güncelle
+player.CharacterAdded:Connect(function(newChar)
+    character = newChar
+    humanoid = newChar:WaitForChild("Humanoid")
+    rootPart = newChar:WaitForChild("HumanoidRootPart")
+end)
+
+statusLabel.Text = "✅ Script Aktif"
+print("🔪 STK Script Yüklendi!")
